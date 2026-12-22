@@ -1,0 +1,15 @@
+Jordan Lee
+Computer Science student, graduating 2026
+
+Skills: Python, SQL, Git, pandas, communication
+
+Projects:
+- Student performance explorer: Built a pandas and Python dashboard over 4,000 rows
+  of anonymized data; cleaned missing values and presented trends.
+- Course planner API: Created a REST API using Python and SQLite with unit tests.
+
+Experience:
+- Peer tutor, Campus Learning Center (2024-2025): explained introductory programming
+  concepts and helped students debug Python assignments.
+
+Interests: data science, backend engineering, responsible AI

@@ -1,0 +1,44 @@
+import httpx
+
+from nexora_career_navigator.api.client import APIClientError, CareerAPIClient
+
+
+def test_client_sends_bearer_token_and_surfaces_backend_errors():
+    observed = {}
+
+    def respond(request):
+        observed["path"] = request.url.path
+        observed["authorization"] = request.headers.get("Authorization")
+        return httpx.Response(409, json={"detail": "That username already exists."})
+
+    client = CareerAPIClient(
+        token="test-jwt",
+        transport=httpx.MockTransport(respond),
+    )
+    try:
+        try:
+            client.load_state()
+        except APIClientError as exc:
+            assert str(exc) == "That username already exists."
+        else:
+            raise AssertionError("Expected the API error to be surfaced.")
+    finally:
+        client.close()
+
+    assert observed == {
+        "path": "/state",
+        "authorization": "Bearer test-jwt",
+    }
+
+
+def test_client_reports_backend_unavailable():
+    client = CareerAPIClient(base_url="http://127.0.0.1:1")
+    try:
+        try:
+            client.login("student", "password")
+        except APIClientError as exc:
+            assert "Cannot reach the career API" in str(exc)
+        else:
+            raise AssertionError("Expected an unavailable-backend error.")
+    finally:
+        client.close()
