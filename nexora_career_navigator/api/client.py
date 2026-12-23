@@ -38,17 +38,30 @@ class CareerAPIClient:
         base_url: str | None = None,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
-        configured_url = (
-            base_url
-            or os.getenv("NEXORA_API_URL")
-            or "http://127.0.0.1:8000"
-        )
-        self.base_url = self._normalize_base_url(configured_url)
+        configured_url = base_url or os.getenv("NEXORA_API_URL", "").strip()
+        self._configuration_error: str | None = None
+        if configured_url:
+            self.base_url: str | None = self._normalize_base_url(configured_url)
+        elif self._is_render_environment():
+            self.base_url = None
+            self._configuration_error = (
+                "NEXORA_API_URL is not configured on Render. Set it to the "
+                "deployed FastAPI service URL."
+            )
+        else:
+            self.base_url = "http://127.0.0.1:8000"
         self.token = token
         self._client = httpx.Client(
-            base_url=self.base_url,
+            base_url=self.base_url or "",
             timeout=float(os.getenv("NEXORA_API_TIMEOUT", "90")),
             transport=transport,
+        )
+
+    @staticmethod
+    def _is_render_environment() -> bool:
+        return (
+            os.getenv("RENDER", "").strip().casefold() == "true"
+            or bool(os.getenv("RENDER_SERVICE_ID", "").strip())
         )
 
     @staticmethod
@@ -73,6 +86,8 @@ class CareerAPIClient:
     def _request(
         self, method: str, path: str, *, payload: dict[str, Any] | None = None
     ) -> Any:
+        if self._configuration_error:
+            raise APIClientError(self._configuration_error)
         headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
         try:
             response = self._client.request(

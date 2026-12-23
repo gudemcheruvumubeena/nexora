@@ -64,7 +64,7 @@ The verified entry points and commands are:
 - Backend: `nexora_career_navigator/api/main.py` — `uvicorn nexora_career_navigator.api.main:app --host 0.0.0.0 --port $PORT`
 - Render health probe: `/healthz` (returns healthy only if the database is reachable)
 
-The frontend reads `NEXORA_API_URL` from its environment. Its HTTP client accepts either a full URL or a Render service hostname, adds HTTPS to a deployed hostname, and uses a longer timeout for Render cold starts. CORS is restricted to `CORS_ORIGINS`; local development defaults to localhost Streamlit origins.
+The frontend reads `NEXORA_API_URL` from its environment. Its HTTP client accepts either a full URL or a Render service hostname, adds HTTPS to a deployed hostname, and uses a longer timeout for Render cold starts. It uses localhost only during local development; on Render, a missing `NEXORA_API_URL` is reported as a configuration error. CORS is restricted to `CORS_ORIGINS` and `CORS_EXTRA_ORIGINS`; the Blueprint allows the new frontend service and the existing `nexora-baw6.onrender.com` site.
 
 Roadmap YouTube buttons open videos in the computer's default browser rather than the embedded app preview, which may not support video codecs.
 

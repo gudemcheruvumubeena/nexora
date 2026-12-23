@@ -68,8 +68,15 @@ except (OSError, PyMongoError, RuntimeError, sqlite3.Error, ValueError) as exc:
 
 
 def _cors_origins() -> list[str]:
-    configured = os.getenv("CORS_ORIGINS", "")
-    values = configured.split(",") if configured.strip() else [
+    configured = ",".join(
+        value
+        for value in (
+            os.getenv("CORS_ORIGINS", ""),
+            os.getenv("CORS_EXTRA_ORIGINS", ""),
+        )
+        if value.strip()
+    )
+    values = configured.split(",") if configured else [
         "http://localhost:8501",
         "http://127.0.0.1:8501",
         "http://localhost:8502",
