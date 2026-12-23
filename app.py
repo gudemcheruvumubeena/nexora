@@ -23,19 +23,26 @@ st.set_page_config(
 )
 apply_nexora_styles()
 
-user = st.session_state.get("authenticated_user")
-api_client = CareerAPIClient(token=user.get("access_token") if user else None)
+st.session_state.setdefault("authenticated_user", None)
+st.session_state.setdefault("career_state", None)
 
-if "authenticated_user" not in st.session_state:
-    st.session_state.career_state = None
-    render_login(api_client)
+user = st.session_state.authenticated_user
+if not user:
+    render_login(CareerAPIClient())
     st.markdown(
         "<div style='text-align:center;color:#8f9ab3;padding:1.5rem 0'>Built by Team Nexora</div>",
         unsafe_allow_html=True,
     )
     st.stop()
 
-user = st.session_state.authenticated_user
+if not isinstance(user, dict) or not user.get("access_token") or not user.get("username"):
+    st.session_state.authenticated_user = None
+    st.session_state.career_state = None
+    st.warning("Your login session is invalid. Please sign in again.")
+    render_login(CareerAPIClient())
+    st.stop()
+
+api_client = CareerAPIClient(token=user.get("access_token"))
 try:
     if st.session_state.get("career_state") is None:
         st.session_state.career_state = load_state(api_client)
@@ -43,6 +50,12 @@ try:
     st.session_state.career_state = state
     render_app(state, api_client, str(user["username"]))
 except APIClientError as exc:
-    logging.exception("FastAPI backend request failed.")
+    if exc.status_code == 401:
+        st.session_state.authenticated_user = None
+        st.session_state.career_state = None
+        st.warning("Your login session expired. Please sign in again.")
+        render_login(CareerAPIClient())
+        st.stop()
+    logging.error("FastAPI backend request failed: %s", exc)
     st.error(f"Career backend unavailable: {exc}")
-    st.info("Start the backend in another terminal, then reload this page.")
+    st.info("Check that the backend is deployed and NEXORA_API_URL points to its public URL.")

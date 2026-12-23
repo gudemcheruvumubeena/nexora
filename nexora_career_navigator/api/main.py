@@ -3,18 +3,24 @@
 from __future__ import annotations
 
 import logging
+import os
+import sqlite3
 from typing import Any
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 import jwt
 from pydantic import BaseModel, Field
+from pymongo.errors import PyMongoError
 
 from nexora_career_navigator.agents.orchestrator import OrchestratorAgent
 from nexora_career_navigator.auth.db import (
     AuthError,
     authenticate,
+    check_database_connection,
     init_db,
     load_user_data,
     save_user_data,
@@ -45,10 +51,62 @@ from nexora_career_navigator.core.tracing import timed_trace
 load_dotenv()
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
-init_db()
 
 app = FastAPI(title=f"{APP_NAME} | Built by {TEAM_NAME}", version="1.0.0")
 orchestrator = OrchestratorAgent()
+
+try:
+    init_db()
+except (OSError, PyMongoError, RuntimeError, sqlite3.Error, ValueError) as exc:
+    logger.error(
+        "Database initialization failed (%s). Check MongoDB credentials and network access.",
+        type(exc).__name__,
+    )
+    raise RuntimeError(
+        "Database initialization failed. Verify the backend database environment variables."
+    ) from None
+
+
+def _cors_origins() -> list[str]:
+    configured = os.getenv("CORS_ORIGINS", "")
+    values = configured.split(",") if configured.strip() else [
+        "http://localhost:8501",
+        "http://127.0.0.1:8501",
+        "http://localhost:8502",
+        "http://127.0.0.1:8502",
+    ]
+    origins = []
+    for value in values:
+        candidate = value.strip()
+        if not candidate:
+            continue
+        if "://" not in candidate:
+            candidate = f"https://{candidate}"
+        parsed = urlsplit(candidate)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise RuntimeError("CORS_ORIGINS must contain valid HTTP(S) origins.")
+        origins.append(f"{parsed.scheme}://{parsed.netloc}")
+    return origins
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_origins(),
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
+
+@app.exception_handler(PyMongoError)
+@app.exception_handler(sqlite3.Error)
+async def database_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    del request
+    logger.error("Database request failed (%s).", type(exc).__name__)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Database unavailable. Check backend database configuration."},
+    )
 
 
 class LoginRequest(BaseModel):
@@ -88,7 +146,11 @@ class InterviewQuestionRequest(BaseModel):
 @app.middleware("http")
 async def require_bearer_token(request: Request, call_next):
     """Protect API routes, docs, and schema; allow account creation and login."""
-    if request.url.path in {"/auth/login", "/auth/signup"}:
+    if request.method == "OPTIONS" or request.url.path in {
+        "/auth/login",
+        "/auth/signup",
+        "/healthz",
+    }:
         return await call_next(request)
     authorization = request.headers.get("Authorization", "")
     scheme, _, token = authorization.partition(" ")
@@ -102,6 +164,13 @@ async def require_bearer_token(request: Request, call_next):
         logger.info("Rejected invalid bearer token: %s", exc)
         return JSONResponse(status_code=401, content={"detail": "Invalid or expired token."})
     return await call_next(request)
+
+
+@app.get("/healthz", include_in_schema=False, tags=["health"])
+def health_check() -> dict[str, str]:
+    """Render health probe that also confirms database connectivity."""
+    check_database_connection()
+    return {"status": "ok", "database": "connected"}
 
 
 @app.post("/auth/login", response_model=TokenResponse, tags=["authentication"])

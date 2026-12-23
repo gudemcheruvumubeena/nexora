@@ -54,6 +54,18 @@ streamlit run app.py
 
 The Streamlit app now calls FastAPI for signup/login, resume analysis, recommendations, skill gaps, roadmaps, interviews, and all profile/state persistence. The API issues a JWT at signup or login, and the Streamlit client sends it as a bearer token. Set `NEXORA_API_URL` in `.env` if the backend is not at `http://127.0.0.1:8000`.
 
+## Render deployment
+
+The root `render.yaml` defines two Render web services. In Render, create a Blueprint from this repository and provide the backend's `MONGODB_URI` when prompted. Render generates `JWT_SECRET`; the Blueprint makes MongoDB mandatory for the API, links the frontend to the API service hostname, and sets the API CORS origin to the frontend service. Never commit `.env` or paste database credentials into source code.
+
+The verified entry points and commands are:
+
+- Frontend: `app.py` — `streamlit run app.py --server.port $PORT --server.address 0.0.0.0`
+- Backend: `nexora_career_navigator/api/main.py` — `uvicorn nexora_career_navigator.api.main:app --host 0.0.0.0 --port $PORT`
+- Render health probe: `/healthz` (returns healthy only if the database is reachable)
+
+The frontend reads `NEXORA_API_URL` from its environment. Its HTTP client accepts either a full URL or a Render service hostname, adds HTTPS to a deployed hostname, and uses a longer timeout for Render cold starts. CORS is restricted to `CORS_ORIGINS`; local development defaults to localhost Streamlit origins.
+
 Roadmap YouTube buttons open videos in the computer's default browser rather than the embedded app preview, which may not support video codecs.
 
 When `MONGODB_URI` is set in `.env`, the backend connects to the configured MongoDB database and stores accounts, login lockout state, and user-scoped profile/career documents in the `users`, `counters`, and `user_data` collections. It verifies connectivity and creates unique indexes at startup. Keep the URI private and configure MongoDB Atlas network access and a database user with read/write privileges. If `MONGODB_URI` is empty, the backend uses SQLite at `DATABASE_PATH`. Existing SQLite accounts and data are not automatically migrated to MongoDB.

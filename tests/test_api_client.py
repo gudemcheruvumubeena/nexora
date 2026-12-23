@@ -42,3 +42,20 @@ def test_client_reports_backend_unavailable():
             raise AssertionError("Expected an unavailable-backend error.")
     finally:
         client.close()
+
+
+def test_client_adds_https_for_render_service_hostname():
+    client = CareerAPIClient(base_url="nexora-api.onrender.com")
+    try:
+        assert client.base_url == "https://nexora-api.onrender.com"
+    finally:
+        client.close()
+
+
+def test_client_uses_local_default_when_api_url_is_empty(monkeypatch):
+    monkeypatch.setenv("NEXORA_API_URL", "")
+    client = CareerAPIClient()
+    try:
+        assert client.base_url == "http://127.0.0.1:8000"
+    finally:
+        client.close()

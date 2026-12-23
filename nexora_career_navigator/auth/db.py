@@ -29,7 +29,15 @@ def database_path() -> Path:
 
 
 def _mongo_configured() -> bool:
-    return bool(os.getenv("MONGODB_URI", "").strip())
+    configured = bool(os.getenv("MONGODB_URI", "").strip())
+    required = os.getenv("REQUIRE_MONGODB", "").strip().casefold() in {
+        "1",
+        "true",
+        "yes",
+    }
+    if required and not configured:
+        raise RuntimeError("MONGODB_URI is required when REQUIRE_MONGODB is enabled.")
+    return configured
 
 
 def _mongo_database():
@@ -111,6 +119,15 @@ def init_db() -> None:
                 PRIMARY KEY (user_id, data_key)
             )"""
         )
+
+
+def check_database_connection() -> None:
+    """Verify that the configured persistent database is reachable."""
+    if _mongo_configured():
+        _mongo_database().command("ping")
+        return
+    with connection() as conn:
+        conn.execute("SELECT 1")
 
 
 class AuthError(ValueError):

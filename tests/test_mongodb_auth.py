@@ -61,6 +61,13 @@ class FakeMongoDatabase:
         return {"ok": 1}
 
 
+def test_mongodb_can_be_required_for_deployment(monkeypatch):
+    monkeypatch.setenv("MONGODB_URI", "")
+    monkeypatch.setenv("REQUIRE_MONGODB", "true")
+    with pytest.raises(RuntimeError, match="MONGODB_URI is required"):
+        db._mongo_configured()
+
+
 def test_mongodb_persists_unique_accounts_and_isolated_user_data(monkeypatch):
     mongo = FakeMongoDatabase()
     monkeypatch.setenv("MONGODB_URI", "mongodb://test-host")

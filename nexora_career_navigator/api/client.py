@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
@@ -23,6 +24,10 @@ from nexora_career_navigator.core.schemas import (
 class APIClientError(RuntimeError):
     """A backend connection, authentication, or request failure."""
 
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
 
 class CareerAPIClient:
     """Authenticated API facade for Streamlit workflows."""
@@ -33,14 +38,33 @@ class CareerAPIClient:
         base_url: str | None = None,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
-        self.base_url = (
-            base_url or os.getenv("NEXORA_API_URL", "http://127.0.0.1:8000")
-        ).rstrip("/")
+        configured_url = (
+            base_url
+            or os.getenv("NEXORA_API_URL")
+            or "http://127.0.0.1:8000"
+        )
+        self.base_url = self._normalize_base_url(configured_url)
         self.token = token
         self._client = httpx.Client(
             base_url=self.base_url,
-            timeout=30,
+            timeout=float(os.getenv("NEXORA_API_TIMEOUT", "90")),
             transport=transport,
+        )
+
+    @staticmethod
+    def _normalize_base_url(configured_url: str) -> str:
+        """Accept Render service hostnames as well as fully qualified URLs."""
+        value = configured_url.strip()
+        if not value:
+            raise ValueError("NEXORA_API_URL must not be empty.")
+        if "://" not in value:
+            scheme = "http" if value.startswith(("localhost", "127.0.0.1")) else "https"
+            value = f"{scheme}://{value}"
+        parsed = urlsplit(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("NEXORA_API_URL must be an HTTP(S) URL or service hostname.")
+        return urlunsplit(
+            (parsed.scheme, parsed.netloc, parsed.path.rstrip("/"), "", "")
         )
 
     def close(self) -> None:
@@ -56,8 +80,8 @@ class CareerAPIClient:
             )
         except httpx.RequestError as exc:
             raise APIClientError(
-                "Cannot reach the career API. Start it with "
-                "`uvicorn nexora_career_navigator.api.main:app --port 8000`."
+                "Cannot reach the career API. Check NEXORA_API_URL and confirm "
+                "the FastAPI service is running."
             ) from exc
         try:
             body = response.json()
@@ -65,7 +89,10 @@ class CareerAPIClient:
             body = None
         if response.is_error:
             detail = body.get("detail") if isinstance(body, dict) else None
-            raise APIClientError(str(detail or f"Career API returned HTTP {response.status_code}."))
+            raise APIClientError(
+                str(detail or f"Career API returned HTTP {response.status_code}."),
+                status_code=response.status_code,
+            )
         return body
 
     def signup(self, username: str, password: str) -> dict[str, Any]:

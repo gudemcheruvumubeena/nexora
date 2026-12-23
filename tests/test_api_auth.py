@@ -6,11 +6,27 @@ def test_signup_token_protects_and_scopes_user_state(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "api-users.db"))
     monkeypatch.setenv("MONGODB_URI", "")
     monkeypatch.setenv("JWT_SECRET", "test-only-random-secret-for-unit-tests")
+    monkeypatch.setenv("CORS_ORIGINS", "https://nexora-frontend.onrender.com")
     api = importlib.import_module("nexora_career_navigator.api.main")
     client = TestClient(api.app)
 
     assert client.get("/me").status_code == 401
     assert client.get("/openapi.json").status_code == 401
+    health = client.get("/healthz")
+    assert health.status_code == 200
+    assert health.json() == {"status": "ok", "database": "connected"}
+    preflight = client.options(
+        "/auth/login",
+        headers={
+            "Origin": "https://nexora-frontend.onrender.com",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+    assert preflight.status_code == 200
+    assert preflight.headers["access-control-allow-origin"] == (
+        "https://nexora-frontend.onrender.com"
+    )
     signup_response = client.post(
         "/auth/signup",
         json={"username": "api-student", "password": "secure-password"},
